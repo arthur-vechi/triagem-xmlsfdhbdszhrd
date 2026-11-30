@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Triagem de XMLs</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: coluna única de ferramenta. Área de soltar pasta, resultado com 3 abas por categoria, regras de triagem ao final. */
+:root{
+  --bg:#f2f4f5; --surface:#ffffff; --ink:#12222b; --muted:#566771; --line:#d3dbdf;
+  --accent:#0a5c66; --accent-ink:#ffffff; --accent-soft:#e1eff1;
+  --ok:#1b7447; --ok-bg:#e1f2e9;
+  --warn:#8f5400; --warn-bg:#faedd2;
+  --pack:#3f528a; --pack-bg:#e5e9f5;
+  --err:#b3261e; --err-bg:#fbe5e3;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e191f; --surface:#15252d; --ink:#e5edf0; --muted:#9bacb4; --line:#2a3b44;
+    --accent:#58c4cf; --accent-ink:#06262b; --accent-soft:#17343b;
+    --ok:#62cc95; --ok-bg:#173828;
+    --warn:#f0bb62; --warn-bg:#3a2e12;
+    --pack:#a3b5ea; --pack-bg:#222b49;
+    --err:#ff8f86; --err-bg:#43201d;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e191f; --surface:#15252d; --ink:#e5edf0; --muted:#9bacb4; --line:#2a3b44;
+  --accent:#58c4cf; --accent-ink:#06262b; --accent-soft:#17343b;
+  --ok:#62cc95; --ok-bg:#173828;
+  --warn:#f0bb62; --warn-bg:#3a2e12;
+  --pack:#a3b5ea; --pack-bg:#222b49;
+  --err:#ff8f86; --err-bg:#43201d;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{color-scheme:light dark}
+body{
+  margin:0;
+  background:var(--bg); color:var(--ink); font-family:var(--font-body); font-size:15px; line-height:1.5;
+  padding-block:32px 56px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+main{max-width:960px;margin:0 auto;display:flex;flex-direction:column;gap:24px}
+h1{font-size:1.75rem;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:1.05rem;margin:0;font-weight:600;text-wrap:balance}
+p{margin:0}
+.lede{color:var(--muted);max-width:62ch;margin-top:6px}
+.eyebrow{font-family:var(--font-mono);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+
+/* área de soltar */
+.drop{
+  position:relative;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;
+  padding:36px 20px;background:var(--surface);border:2px dashed var(--line);border-radius:10px;cursor:pointer;
+  transition:border-color .15s, background .15s;
+}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.drop input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.drop strong{font-size:1.1rem;font-weight:600}
+.drop span:not(.btn){color:var(--muted);max-width:52ch}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:600;
+  padding:10px 18px;border-radius:7px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);cursor:pointer;
+}
+.btn:hover{filter:brightness(1.08)}
+.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--accent)}
+.drop .btn{pointer-events:none;margin-top:4px}
+
+.zipline{color:var(--muted);font-size:.9rem;margin-top:-12px}
+.linkbtn{color:var(--accent);font-weight:600;text-decoration:underline;cursor:pointer}
+.sr{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.sr:focus-visible + .linkbtn{outline:3px solid var(--accent);outline-offset:2px;border-radius:3px}
+td.flag{color:var(--warn);font-weight:500;min-width:260px}
+td.num{font-family:var(--font-mono);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.status{min-height:1.4em;color:var(--muted)}
+progress{width:100%;height:8px;accent-color:var(--accent)}
+
+/* resultado */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.result{display:flex;flex-direction:column;gap:0;overflow:hidden}
+.result-head{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;padding:18px 20px;border-bottom:1px solid var(--line)}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field label{font-family:var(--font-mono);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.field input{
+  font:inherit;font-family:var(--font-mono);padding:8px 10px;border:1px solid var(--line);border-radius:6px;
+  background:var(--bg);color:var(--ink);width:min(100%,220px);
+}
+.field input:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+.srcnote{color:var(--muted);font-size:.85rem;margin-top:2px;overflow-wrap:anywhere}
+
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
+.tab{
+  font:inherit;text-align:left;background:transparent;border:0;border-right:1px solid var(--line);
+  padding:14px 18px;cursor:pointer;color:var(--ink);display:flex;flex-direction:column;gap:2px;min-width:0;
+  border-bottom:3px solid transparent;
+}
+.tab:last-child{border-right:0}
+.tab .n{font-family:var(--font-mono);font-size:1.7rem;font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums}
+.tab .l{font-size:.85rem;color:var(--muted)}
+.tab:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+.tab[aria-selected="true"]{background:var(--bg)}
+.tab.ok[aria-selected="true"]{border-bottom-color:var(--ok)}
+.tab.warn[aria-selected="true"]{border-bottom-color:var(--warn)}
+.tab.pack[aria-selected="true"]{border-bottom-color:var(--pack)}
+.tab.ok .n{color:var(--ok)} .tab.warn .n{color:var(--warn)} .tab.pack .n{color:var(--pack)} .tab.cce .n{color:var(--accent)}
+.tab.cce[aria-selected="true"]{border-bottom-color:var(--accent)}
+
+.tabbody{padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.tabbody .hint{color:var(--muted);font-size:.9rem}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.tools input{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:min(100%,280px)}
+.tools input:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:.85rem}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--font-mono);font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--bg);white-space:nowrap;position:sticky;top:0}
+tr:last-child td{border-bottom:0}
+td.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.snip{min-width:220px;max-width:420px}
+.chip{display:inline-block;font-family:var(--font-mono);font-size:.72rem;padding:1px 7px;border-radius:4px;background:var(--ok-bg);color:var(--ok);margin-right:4px}
+.empty{padding:28px 16px;text-align:center;color:var(--muted)}
+
+.errs{border-top:1px solid var(--line);padding:12px 20px}
+.errs summary{cursor:pointer;color:var(--err);font-weight:600}
+.errs ul{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:.85rem;overflow-wrap:anywhere}
+
+/* regras */
+.rules{padding:20px;display:flex;flex-direction:column;gap:14px}
+.rules ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px;counter-reset:r}
+.rules li{display:grid;grid-template-columns:28px 1fr;gap:12px;counter-increment:r}
+.rules li::before{
+  content:counter(r);font-family:var(--font-mono);font-weight:500;width:28px;height:28px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-size:.85rem;background:var(--bg);border:1px solid var(--line);
+}
+.rules li div{min-width:0}
+.rules b{font-weight:600}
+.tag{font-family:var(--font-mono);font-size:.8rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 5px}
+.privacy{color:var(--muted);font-size:.85rem}
+
+@media (max-width:720px){
+  .tabs{grid-template-columns:1fr}
+  .tab{border-right:0;border-bottom:1px solid var(--line)}
+  .tab[aria-selected="true"]{border-bottom-width:3px}
+  .tab:last-child{border-bottom:3px solid transparent}
+  .result-head{align-items:stretch}
+  .result-head .btn{width:100%}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Braskem · notas sem informação</div>
+    <h1>Triagem de XMLs</h1>
+    <p class="lede">Solte a pasta com os XMLs baixada do Movidesk. A ferramenta lê todas as notas, separa o que dá para emitir CT-e e devolve uma planilha pronta.</p>
+  </header>
+
+  <label class="drop" id="drop">
+    <input id="picker" type="file" webkitdirectory directory multiple aria-label="Escolher a pasta com os XMLs">
+    <strong>Arraste a pasta descompactada aqui</strong>
+    <span>Pode ser a pasta inteira, do jeito que vem do Movidesk (por exemplo “Ticket 17729271 - 30_10_2026 17_16”).</span>
+    <span class="btn">Escolher pasta</span>
+  </label>
+  <div class="zipline">Baixou um .zip do Movidesk? Descompacte antes e solte a pasta aqui.</div>
+
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+
+  <section id="result" class="panel result" hidden aria-label="Resultado da triagem">
+    <div class="result-head">
+      <div class="field">
+        <label for="ticket">Número do ticket</label>
+        <input id="ticket" type="text" inputmode="numeric" autocomplete="off">
+        <div class="srcnote" id="srcnote"></div>
+      </div>
+      <button class="btn" id="baixar" type="button">Baixar planilha (.xlsx)</button>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Categorias">
+      <button class="tab ok" role="tab" id="tab-info" data-k="info" aria-selected="true" aria-controls="body"><span class="n" id="n-info">0</span><span class="l">Notas com informação</span></button>
+      <button class="tab warn" role="tab" id="tab-sem" data-k="sem" aria-selected="false" aria-controls="body"><span class="n" id="n-sem">0</span><span class="l">Notas sem informação</span></button>
+      <button class="tab pack" role="tab" id="tab-emb" data-k="emb" aria-selected="false" aria-controls="body"><span class="n" id="n-emb">0</span><span class="l">Notas de embalagem</span></button>
+      <button class="tab cce" role="tab" id="tab-cce" data-k="cce" aria-selected="false" aria-controls="body"><span class="n" id="n-cce">0</span><span class="l">Cartas de correção</span></button>
+    </div>
+    <div class="tabbody" id="body" role="tabpanel">
+      <p class="hint" id="hint"></p>
+      <div class="tools">
+        <input id="busca" type="search" placeholder="Filtrar por NF, OT ou chave" aria-label="Filtrar linhas">
+        <span class="hint" id="count"></span>
+      </div>
+      <div class="tablewrap"><table id="tabela"><thead></thead><tbody></tbody></table></div>
+    </div>
+    <details class="errs" id="errs" hidden><summary id="errsum"></summary><ul id="errlist"></ul></details>
+  </section>
+
+  <section class="panel rules" aria-label="Como a triagem decide">
+    <h2>Como cada nota é classificada</h2>
+    <ol>
+      <li><div><b>Notas com informação.</b> O XML contém <span class="tag">container</span>, <span class="tag">lacre</span> ou <span class="tag">MLBR</span>. Já dá para emitir o CT-e, então saem primeiro.</div></li>
+      <li><div><b>Notas sem informação.</b> Das que sobraram, as que têm <span class="tag">OT:</span> no texto complementar. Quando todas as notas restantes têm OT, não existe nota de embalagem e o ticket inteiro pode ser usado.</div></li>
+      <li><div><b>Notas de embalagem.</b> As que sobraram e não têm OT. A planilha traz a coluna “Referente à Nota”, lida do texto “referente a nossa nota fiscal…”.</div></li>
+    </ol>
+    <p><b>Cartas de correção.</b> XMLs de carta de correção (evento da NF-e) vão para a quarta aba quando o texto da correção traz <span class="tag">container</span>, <span class="tag">lacre</span> ou <span class="tag">MLBR</span>. As demais são ignoradas e contadas no aviso acima da tabela.</p>
+    <p><b>Mais de uma nota.</b> Nas notas de venda (com OT), a coluna “Mais de uma nota?” avisa quando o CT-e precisa de outra nota junto: código de produto terminado em <span class="tag">BV</span> (precisa da nota de embalagem) ou peso abaixo de 24.500 KG. Códigos <span class="tag">BR</span> e <span class="tag">PL</span> não têm nota de embalagem. A coluna ao lado lista as outras NFs com a mesma OT.</p>
+    <p class="privacy">Tudo roda no seu navegador. Os XMLs não são enviados para nenhum servidor.</p>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const state = { info:[], sem:[], emb:[], cce:[], cceIgn:0, erros:[], total:0, pasta:'', tab:'info', duplicadas:0 };
+
+  const PESO_MIN = 24500; // KG mínimos para emitir com uma nota só
+  const TERMOS = [['CONTAINER',/CONT[AE]INER/],['LACRE',/LACRE/],['MLBR',/MLBR/]];
+
+  function decodificar(buf){
+    let t = new TextDecoder('utf-8').decode(buf);
+    const m = /<\?xml[^>]*encoding=["']([^"']+)/i.exec(t.slice(0,200));
+    if (m && !/utf-?8/i.test(m[1])) { try { t = new TextDecoder(m[1]).decode(buf); } catch(e){} }
+    return t;
+  }
+  const semZeros = s => (s.replace(/^0+/,'') || '0');
+  const semAcento = s => s.normalize('NFD').replace(/[̀-ͯ]/g,'');
+
+  function analisar(texto){
+    const doc = new DOMParser().parseFromString(texto,'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('XML inválido');
+    const um = tag => doc.getElementsByTagNameNS('*',tag)[0] || null;
+
+    // carta de correção (evento da NF-e): só interessa se o texto da correção traz container, lacre ou MLBR
+    if (um('infEvento')){
+      const desc = semAcento((um('descEvento') || {}).textContent || '');
+      if (!/CARTA DE CORRE/i.test(desc)) throw new Error('Evento que não é carta de correção');
+      const chNFe = ((um('chNFe') || {}).textContent || '').trim();
+      const texto = ((um('xCorrecao') || {}).textContent || '').replace(/\s+/g,' ').trim();
+      const alvoC = semAcento(texto).toUpperCase();
+      const achadosC = TERMOS.filter(([,re]) => re.test(alvoC)).map(([nome]) => nome);
+      return { tipo:'cce', chave:chNFe, nf:semZeros(chNFe.slice(25,34)), seq:((um('nSeqEvento') || {}).textContent || '').trim(),
+               achados:achadosC, texto, ot:'', onde:'' };
+    }
+
+    let chave = '';
+    const nfe = um('infNFe'), cte = um('infCte');
+    if (nfe && nfe.getAttribute('Id')) chave = nfe.getAttribute('Id').replace(/^NFe/,'');
+    else if (cte && cte.getAttribute('Id')) chave = cte.getAttribute('Id').replace(/^CTe/,'');
+    else throw new Error('Não é uma NF-e nem um CT-e');
+
+    const nNF = um('nNF');
+    const nf = nNF ? nNF.textContent.trim() : 'Não encontrado';
+    const cpl = um('infCpl');
+    const complemento = cpl ? cpl.textContent : '';
+
+    let ot = 'Não encontrado';
+    const mOt = /(?<![A-Za-z])OT:\s*(\d+)/i.exec(complemento);
+    if (mOt) ot = semZeros(mOt[1]);
+
+    // busca no texto de todo o XML (sem nomes de tags e sem a assinatura digital, que é base64 aleatório)
+    const semAss = texto.replace(/<Signature[\s\S]*?<\/Signature>/gi,'');
+    const plano = semAcento(semAss.replace(/<[^>]+>/g,' ')).replace(/\s+/g,' ');
+    const achados = TERMOS.filter(([,re]) => re.test(plano.toUpperCase())).map(([nome]) => nome);
+    // campo de lacre (nLacre) preenchido com valor de verdade; "." ou vazio não conta
+    const temNLacre = Array.from(doc.getElementsByTagNameNS('*','nLacre')).some(e => /[A-Za-z0-9]{3,}/.test(e.textContent));
+    if (temNLacre && !achados.includes('LACRE')) achados.push('LACRE');
+
+    let trecho = '';
+    if (achados.length){
+      const cplPlano = semAcento(complemento).replace(/\s+/g,' ');
+      const fonte = /CONT[AE]INER|LACRE|MLBR/i.test(cplPlano) ? cplPlano : plano;
+      const m = /CONT[AE]INER|LACRE|MLBR/i.exec(fonte);
+      if (m){
+        const ini = Math.max(0, m.index-12);
+        trecho = (ini>0?'…':'') + fonte.slice(ini, m.index+110).trim() + '…';
+      } else trecho = 'Campo de lacre (nLacre) no XML';
+    }
+
+    let referente = 'Não encontrado';
+    const up = complemento.toUpperCase();
+    const mRef = /(?:REFERENTE A|CONFORME) NOSSA(?:S)? (?:NOTA(?:S)? FISCA(?:L|IS)|NF-?E)(?:\sDE\sVENDA)?\s+((?:\d+(?:\s*E\s*|\s*,\s*)*)+)/.exec(up);
+    if (mRef){
+      const nums = (mRef[1].match(/\b\d+\b/g) || []).map(semZeros);
+      if (nums.length) referente = nums.join(', ');
+    }
+    // código do produto (BV / BR / PL) e peso em KG, só para notas de venda (com OT)
+    const venda = ot !== 'Não encontrado';
+    const cprods = Array.from(doc.getElementsByTagNameNS('*','cProd')).map(e => e.textContent.trim()).filter(Boolean);
+    let tipo = '';
+    for (const c of cprods){
+      const m = /(?:^|\s)(BV|BR|PL)\d*(?=\s|$)/i.exec(c);
+      if (m){ const t = m[1].toUpperCase(); if (t === 'BV') tipo = 'BV'; else if (!tipo) tipo = t; }
+    }
+    let peso = 0, achouPeso = false;
+    for (const e of doc.getElementsByTagNameNS('*','pesoL')){
+      const v = parseFloat(e.textContent); if (!isNaN(v)){ peso += v; achouPeso = true; }
+    }
+    if (!achouPeso){
+      for (const p of doc.getElementsByTagNameNS('*','prod')){
+        const q = parseFloat((p.getElementsByTagNameNS('*','qCom')[0] || {}).textContent);
+        const u = ((p.getElementsByTagNameNS('*','uCom')[0] || {}).textContent || '').trim().toUpperCase();
+        if (isNaN(q)) continue;
+        if (u === 'TO' || u === 'T' || u === 'TON'){ peso += q*1000; achouPeso = true; }
+        else if (u === 'KG'){ peso += q; achouPeso = true; }
+      }
+    }
+    const motivos = [];
+    if (venda){
+      if (tipo === 'BV') motivos.push('(Código de produto BV)');
+      if (achouPeso && peso < PESO_MIN) motivos.push('(Peso deve estar a partir de 24.500 KG)');
+    }
+    const maisDeUma = motivos.length ? 'É necessário mais de uma nota para emissão ' + motivos.join(' ') : '';
+    return { chave, nf, ot, achados, trecho, referente,
+             produto: venda ? cprods.join('; ') : '', peso: venda && achouPeso ? peso : null, maisDeUma, outras: '' };
+  }
+
+  function nfNum(r){ const n = Number(r.nf); return isNaN(n) ? Infinity : n; }
+
+  async function processar(itens, nomePasta){
+    const xmls = itens.filter(i => /\.xml$/i.test(i.path) && !/(^|\/)(__MACOSX\/|\._)/.test(i.path));
+    state.info=[]; state.sem=[]; state.emb=[]; state.cce=[]; state.cceIgn=0; state.erros=[]; state.duplicadas=0;
+    state.total = xmls.length; state.pasta = nomePasta || '';
+    if (!xmls.length){
+      $('status').textContent = 'Nenhum arquivo .xml encontrado nessa pasta. Confira se é a pasta baixada do Movidesk.';
+      $('result').hidden = true; return;
+    }
+    const prog = document.createElement('progress'); prog.max = xmls.length; prog.value = 0;
+    $('status').textContent = ''; $('status').appendChild(prog);
+    const vistas = new Set();
+    for (let i=0;i<xmls.length;i++){
+      const it = xmls[i];
+      try{
+        const texto = decodificar(await it.ler());
+        const r = analisar(texto);
+        const chaveUnica = r.tipo === 'cce' ? 'CCE|' + r.chave + '|' + r.seq : r.chave;
+        if (vistas.has(chaveUnica)) { state.duplicadas++; }
+        else {
+          vistas.add(chaveUnica);
+          if (r.tipo === 'cce') { if (r.achados.length) state.cce.push(r); else state.cceIgn++; }
+          else if (r.achados.length) state.info.push(r);
+          else if (r.ot !== 'Não encontrado') state.sem.push(r);
+          else state.emb.push(r);
+        }
+      }catch(e){ state.erros.push({ arquivo: it.path, motivo: e.message || String(e) }); }
+      if (i % 40 === 0){ prog.value = i; await new Promise(r => setTimeout(r)); }
+    }
+    ['info','sem','emb','cce'].forEach(k => state[k].sort((a,b)=>nfNum(a)-nfNum(b)));
+    // outras notas que têm a mesma OT (as duas precisam sair juntas)
+    const porOt = new Map(), vendas = [...state.info, ...state.sem].filter(r => r.ot !== 'Não encontrado');
+    vendas.forEach(r => { if (!porOt.has(r.ot)) porOt.set(r.ot, []); porOt.get(r.ot).push(r); });
+    vendas.forEach(r => { r.outras = porOt.get(r.ot).filter(x => x !== r).map(x => x.nf).join(', '); });
+    // para cada carta de correção, onde está a nota corrigida (se estiver na pasta)
+    const todas = new Map();
+    [['Notas com informação',state.info],['Notas sem informação',state.sem],['Notas de embalagem',state.emb]]
+      .forEach(([nome,lista]) => lista.forEach(n => todas.set(n.chave, {nome, ot:n.ot})));
+    state.cce.forEach(c => { const n = todas.get(c.chave); c.onde = n ? n.nome : 'Não está na pasta'; c.ot = n && n.ot !== 'Não encontrado' ? n.ot : ''; });
+    $('status').textContent = '';
+    mostrar();
+  }
+
+  function detectarTicket(nome){
+    let m = /Ticket\s*[-_#:]?\s*(\d+)/i.exec(nome||'');
+    if (m) return m[1];
+    m = /\d{5,}/.exec(nome||'');
+    return m ? m[0] : '';
+  }
+
+  function mostrar(){
+    const t = detectarTicket(state.pasta);
+    $('ticket').value = t;
+    $('srcnote').textContent = t
+      ? `Lido do nome da pasta “${state.pasta}”`
+      : 'Não achei o número no nome da pasta. Digite o ticket.';
+    $('n-info').textContent = state.info.length;
+    $('n-sem').textContent = state.sem.length;
+    $('n-emb').textContent = state.emb.length;
+    $('n-cce').textContent = state.cce.length;
+    const partes = [`${state.total} XMLs lidos`];
+    if (state.duplicadas) partes.push(`${state.duplicadas} repetidos ignorados`);
+    if (state.cceIgn) partes.push(`${state.cceIgn} carta(s) de correção sem lacre, container ou MLBR ignorada(s)`);
+    $('status').textContent = partes.join(' · ') + '.';
+    const e = $('errs');
+    if (state.erros.length){
+      e.hidden = false;
+      $('errsum').textContent = `${state.erros.length} arquivo(s) não puderam ser lidos`;
+      const ul = $('errlist'); ul.textContent='';
+      state.erros.slice(0,100).forEach(x => { const li=document.createElement('li'); li.textContent = `${x.arquivo}: ${x.motivo}`; ul.appendChild(li); });
+    } else e.hidden = true;
+    $('result').hidden = false;
+    // abre na primeira aba que tem conteúdo
+    const k = state.info.length ? 'info' : state.sem.length ? 'sem' : state.emb.length ? 'emb' : state.cce.length ? 'cce' : 'info';
+    trocar(k);
+  }
+
+  const COLS = {
+    info:[['Número da OT','ot','mono'],['Número da NF','nf','mono'],['Chave da Nota Fiscal','chave','mono'],['Código do produto','produto','mono'],['Peso (KG)','peso','num'],['Mais de uma nota?','maisDeUma','flag'],['Outras NFs com a mesma OT','outras','mono'],['Informação encontrada','achados',''],['Trecho','trecho','snip']],
+    sem:[['Número da OT','ot','mono'],['Número da NF','nf','mono'],['Chave da Nota Fiscal','chave','mono'],['Código do produto','produto','mono'],['Peso (KG)','peso','num'],['Mais de uma nota?','maisDeUma','flag'],['Outras NFs com a mesma OT','outras','mono']],
+    emb:[['Número da NF','nf','mono'],['Chave da Nota Fiscal','chave','mono'],['Referente à Nota','referente','mono']],
+    cce:[['Número da NF','nf','mono'],['Chave da Nota Fiscal','chave','mono'],['Sequência','seq','mono'],['OT da nota','ot','mono'],['Nota na pasta','onde',''],['Informação encontrada','achados',''],['Texto da correção','texto','snip']]
+  };
+  const HINTS = {
+    info:'Têm container, lacre ou MLBR. Dá para emitir o CT-e destas notas.',
+    sem:'Têm OT, mas nenhuma informação de container, lacre ou MLBR.',
+    emb:'Não têm OT. São as notas de embalagem do ticket.',
+    cce:'Cartas de correção com container, lacre ou MLBR no texto. A coluna “Nota na pasta” mostra onde está a nota corrigida.'
+  };
+  const VAZIO = {
+    info:'Nenhuma nota com container, lacre ou MLBR neste ticket.',
+    sem:'Nenhuma nota sem informação neste ticket.',
+    emb:'Nenhuma nota de embalagem neste ticket. Todas as notas restantes têm OT.',
+    cce:'Nenhuma carta de correção com container, lacre ou MLBR neste ticket.'
+  };
+
+  function trocar(k){
+    state.tab = k;
+    document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.k===k)));
+    $('hint').textContent = HINTS[k];
+    $('busca').value = '';
+    desenhar();
+  }
+
+  function desenhar(){
+    const k = state.tab, cols = COLS[k];
+    const q = $('busca').value.trim().toLowerCase();
+    const linhas = state[k].filter(r => !q || [r.nf,r.ot,r.chave,r.referente].some(v => String(v||'').toLowerCase().includes(q)));
+    const thead = $('tabela').tHead, tbody = $('tabela').tBodies[0];
+    thead.textContent=''; tbody.textContent='';
+    const hr = thead.insertRow();
+    cols.forEach(c => { const th=document.createElement('th'); th.textContent=c[0]; hr.appendChild(th); });
+    const LIM = 300;
+    linhas.slice(0,LIM).forEach(r => {
+      const tr = tbody.insertRow();
+      cols.forEach(([,campo,cls]) => {
+        const td = tr.insertCell(); if (cls) td.className = cls;
+        if (campo==='achados'){ r.achados.forEach(a => { const s=document.createElement('span'); s.className='chip'; s.textContent=a; td.appendChild(s); }); }
+        else if (campo==='peso') td.textContent = r.peso == null ? '' : r.peso.toLocaleString('pt-BR');
+        else td.textContent = r[campo];
+      });
+    });
+    if (!linhas.length){
+      const tr = tbody.insertRow(); const td = tr.insertCell(); td.colSpan = cols.length; td.className='empty';
+      td.textContent = state[k].length ? 'Nenhuma linha com esse filtro.' : VAZIO[k];
+    }
+    $('count').textContent = linhas.length > LIM ? `Mostrando ${LIM} de ${linhas.length}. A planilha traz todas.` : `${linhas.length} nota(s)`;
+  }
+
+  function montarPlanilha(ticket){
+    const wb = XLSX.utils.book_new();
+    const add = (nome, cab, linhas, larguras) => {
+      const ws = XLSX.utils.aoa_to_sheet([cab, ...linhas]);
+      ws['!cols'] = larguras.map(w => ({wch:w}));
+      ws['!autofilter'] = { ref: XLSX.utils.encode_range({s:{r:0,c:0}, e:{r:Math.max(linhas.length,1), c:cab.length-1}}) };
+      XLSX.utils.book_append_sheet(wb, ws, nome);
+    };
+    const base = ['Número da OT','Número do Ticket','Número da NF','Chave da Nota Fiscal','Código do produto','Peso (KG)','Mais de uma nota?','Outras NFs com a mesma OT'];
+    const larg = [14,18,14,48,22,12,70,26];
+    const linhaBase = r => [r.ot, ticket, r.nf, r.chave, r.produto, r.peso == null ? '' : r.peso, r.maisDeUma, r.outras];
+    add('Notas com informação',
+      [...base, 'Informação encontrada','Trecho'],
+      state.info.map(r => [...linhaBase(r), r.achados.join(', '), r.trecho]), [...larg,24,70]);
+    add('Notas sem informação', base, state.sem.map(linhaBase), larg);
+    add('Notas de embalagem',
+      ['Número do Ticket','Chave da Nota Fiscal','Número da NF','Referente à Nota'],
+      state.emb.map(r => [ticket, r.chave, r.nf, r.referente]), [18,48,14,30]);
+    add('Cartas de correção',
+      ['Número do Ticket','Número da NF','Chave da Nota Fiscal','Sequência da carta','OT da nota','Nota na pasta','Informação encontrada','Texto da correção'],
+      state.cce.map(r => [ticket, r.nf, r.chave, r.seq, r.ot, r.onde, r.achados.join(', '), r.texto]), [18,14,48,12,14,24,24,90]);
+    if (state.erros.length)
+      add('Arquivos com erro', ['Arquivo','Motivo'], state.erros.map(x => [x.arquivo, x.motivo]), [60,40]);
+    return XLSX.write(wb, {type:'array', bookType:'xlsx'});
+  }
+
+  async function baixar(){
+    if (typeof XLSX === 'undefined'){ $('status').textContent = 'Não consegui carregar o gerador de planilha. Recarregue a página.'; return; }
+    const ticket = $('ticket').value.trim();
+    const dados = montarPlanilha(ticket);
+    const nome = 'resultado_notas_' + (ticket.replace(/[^\w-]+/g,'') || 'sem_ticket') + '.xlsx';
+    const blob = new Blob([dados], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    let dl = null;
+    try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch(e){ dl = null; }
+    if (dl){
+      try { await dl.save({filename:nome, data:blob}); $('status').textContent = `Planilha ${nome} salva.`; }
+      catch(e){
+        if (e && e.code === 'declined') return;
+        $('status').textContent = e && e.code === 'host_unavailable'
+          ? 'Este aparelho não salva arquivos. Abra a página no navegador de um computador.'
+          : 'Não foi possível salvar a planilha. Tente de novo.';
+      }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }
+  }
+
+  const itemDe = (f, caminho) => ({file:f, path:caminho, ler:() => f.arrayBuffer()});
+
+  async function itensDoZip(file){
+    if (typeof JSZip === 'undefined') throw new Error('Não consegui carregar o leitor de .zip. Recarregue a página.');
+    const zip = await JSZip.loadAsync(file);
+    const itens = [];
+    zip.forEach((caminho, entry) => { if (!entry.dir) itens.push({path:caminho, ler:() => entry.async('arraybuffer')}); });
+    return itens;
+  }
+  async function abrirZip(file){
+    $('status').textContent = 'Abrindo o .zip…';
+    try { await processar(await itensDoZip(file), file.name.replace(/\.zip$/i,'')); }
+    catch(err){ $('status').textContent = 'Não consegui abrir esse .zip. ' + (err.message || ''); }
+  }
+
+  // entrada: seletor de pasta
+  $('picker').addEventListener('change', e => {
+    const fs = Array.from(e.target.files);
+    if (!fs.length) return;
+    const itens = fs.map(f => itemDe(f, f.webkitRelativePath || f.name));
+    const raiz = (fs[0].webkitRelativePath || '').split('/')[0];
+    processar(itens, raiz);
+    e.target.value = '';
+  });
+  const avisoZip = () => { $('status').textContent = 'Esse é um arquivo .zip. Descompacte e solte a pasta com os XMLs.'; };
+
+  // entrada: arrastar e soltar
+  async function lerEntrada(entry, caminho, saida){
+    if (entry.isFile){
+      const f = await new Promise((ok,err) => entry.file(ok,err));
+      saida.push(itemDe(f, caminho + entry.name));
+    } else if (entry.isDirectory){
+      const rd = entry.createReader(); const todos = [];
+      for(;;){
+        const lote = await new Promise((ok,err) => rd.readEntries(ok,err));
+        if (!lote.length) break; todos.push(...lote);
+      }
+      for (const x of todos) await lerEntrada(x, caminho + entry.name + '/', saida);
+    }
+  }
+  const drop = $('drop');
+  ['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', async e => {
+    const dt = e.dataTransfer; if (!dt) return;
+    const entradas = Array.from(dt.items || []).map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    const soltos = Array.from(dt.files || []);
+    $('status').textContent = 'Lendo a pasta…';
+    try{
+      if (entradas.length){
+        const itens = [];
+        for (const en of entradas) await lerEntrada(en, '', itens);
+        if (itens.length === 1 && /\.zip$/i.test(itens[0].path)) { avisoZip(); return; }
+        const raiz = entradas.length === 1 && entradas[0].isDirectory ? entradas[0].name : '';
+        await processar(itens, raiz);
+      } else if (soltos.length === 1 && /\.zip$/i.test(soltos[0].name)) {
+        avisoZip();
+      } else {
+        await processar(soltos.map(f => itemDe(f, f.name)), '');
+      }
+    }catch(err){ $('status').textContent = 'Não consegui ler o que foi solto. Use o botão “Escolher pasta”.'; }
+  });
+
+  document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => trocar(b.dataset.k)));
+  $('busca').addEventListener('input', desenhar);
+  $('baixar').addEventListener('click', baixar);
+})();
+</script>
+
+</body>
+</html>
